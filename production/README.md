@@ -62,13 +62,13 @@ v sekcii *Heslo do nastavení*).
 | Priestorové koláčové grafy | zapnuté | časy SAP (Setup / Machine / Labor) naklonené ako pohľad zboku |
 | Krajší graf vyťaženia | zapnuté | čas dole len ako HH:MM, tenšie pásy, nižšie plátno |
 | Krajšia tabuľka stavov | zapnuté | krátky dátum a čas, stav ako farebná pilulka, striedavo podfarbené riadky |
-| Menu HF Slovakia (vpravo) | zapnuté | zvislý panel s funkciami HF Slovakia (Výkresy, CHIPS, majster, materiál, TOOLSHOP, Flexus); je v detaile pracoviska aj na úvodnej obrazovke, dá sa schovať pásikom. **CHIPS** funguje až po zapnutí v nastaveniach (sekcia *CHIPS*, predvolene vypnuté) — pozri nižšie |
+| Menu HF Slovakia (vpravo) | zapnuté | zvislý panel s funkciami HF Slovakia; je v detaile pracoviska aj na úvodnej obrazovke, dá sa schovať pásikom. Ukazuje **Výkresy** a **CHIPS**; tlačidlá vo vývoji (Majster, Materiál, TOOLSHOP, Ela, Flexus) sú od 2.7.13 skryté — zobrazí ich nastavenie *Menu HF Slovakia (vpravo) → Zobraziť aj tlačidlá vo vývoji*. **CHIPS** funguje až po zapnutí v nastaveniach (sekcia *CHIPS*, predvolene vypnuté) — pozri nižšie |
 | Blokovanie tlačidla Späť | zapnuté | zabráni nechcenému vypadnutiu z aplikácie |
 | Zobrazenie pracovného zoznamu na zákazke | zapnuté | na tablete zobrazuje pracovný zoznam na detaile zákazky; po vypnutí sa na tablete schová, na PC sa zobrazuje vždy |
 | Panel prepínania používateľov | vypnuté | má zmysel len na zdieľanom termináli |
 | Čiarový skener a RFID karty | vypnuté | vyžaduje hardvér |
 | Skener čiarových kódov kamerou (tablet) | vypnuté | na tablete bez čítačky: tlačidlo SCANNER na obrazovke Pracoviská, kód zákazky načítaný kamerou ide do vyhľadávania |
-| Tlačidlo výkresu | zapnuté | vyžaduje firemnú sieť (služba výkresov); Excel so zoznamom výkresov je nepovinný |
+| Tlačidlo výkresu | zapnuté | vyžaduje firemnú sieť (služba výkresov); Excel so zoznamom výkresov je nepovinný. Na tomto module stojí aj tlačidlo Výkresy v pravom menu. Verzia 2.7.13 ho na každom termináli **raz** zapne (aj tam, kde bol uložený ako vypnutý); keď ho potom niekto vypne, ostane vypnutý |
 | Ľavý panel na celú výšku | vypnuté | ⚠️ rozpracované, zatiaľ rozhadzuje rozloženie |
 | Ladiaci výpis do konzoly | vypnuté | len na hľadanie chýb |
 
