@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDA Suite Production (HF Slovakia)
 // @namespace    http://tampermonkey.net/pda-suite-production
-// @version      2.7.12
+// @version      2.7.13
 // @description  PDA Suite - produkcny build. Vsetkych 18 modulov v jednom subore, zapinaju sa v nastaveniach (ozubene koliesko vpravo dole).
 // @author       Gabris, Tvarozek
 // @updateURL    https://github.com/Dan1elG94/PDA-Suite/raw/refs/heads/main/production/pda-suite.user.js
@@ -61,6 +61,7 @@
     const KEY_ADMIN = 'pda_admin_v1';
     const KEY_VZHLAD = 'pda_vzhlad_v1';
     const KEY_CHIPS = 'pda_chips_v1';
+    const KEY_MENU = 'pda_menu_v1';
 
     function loadJson(key, fallback) {
         try {
@@ -104,6 +105,8 @@
         // CHIPS v pravom menu: zapnute + nazov stroja (pre kazdy terminal iny) -> POST <pdm.base>/prevoz/<stroj>
         // skuska = posiela ?skuska=1 (sluzba odpovie, ale nic nevytvori)
         chips: loadJson(KEY_CHIPS, { zapnute: false, stroj: '', skuska: false }),
+        // pravy panel HF Slovakia: vyvoj = ukazat aj tlacidla, ktore este nefunguju (predvolene skryte)
+        menu: loadJson(KEY_MENU, { vyvoj: false }),
     };
 
     // viditelnost pozadia 0-100 % (predvolene 70); zle ulozena hodnota = predvolena
@@ -134,6 +137,27 @@
         for (const ch of s) n = n * 26 + (ch.charCodeAt(0) - 64);
         return n - 1;
     }
+
+    /*
+     * Jednorazove zapnutie modulu vykresov (2.7.13). Do 2.7.11 bol predvolene
+     * vypnuty a ulozenie nastaveni zapisuje stav VSETKYCH modulov - na terminaloch,
+     * kde sa nastavenia niekedy ukladali, by preto ostal vypnuty aj po zmene
+     * predvolenej hodnoty na zapnuty. Spravi sa len raz (znacka v ulozisku
+     * Tampermonkey); ked ho potom niekto vypne, ostane vypnuty.
+     * CHIPS sa tu nemeni - ostava predvolene vypnute.
+     */
+    const KEY_MIGRACIA = 'pda_migracia_v1';
+    (function migraciaVykresy() {
+        const m = loadJson(KEY_MIGRACIA, {}) || {};
+        if (m.vykresyZapnute) return;
+        if (settings.modules && settings.modules.drawing === false) {
+            settings.modules.drawing = true;
+            saveJson(KEY_MODULES, settings.modules);
+            console.log(LOG, 'modul výkresov bol jednorazovo zapnutý (2.7.13)');
+        }
+        m.vykresyZapnute = new Date().toISOString();
+        saveJson(KEY_MIGRACIA, m);
+    })();
 
     function isModuleOn(mod) {
         const stored = settings.modules[mod.id];
@@ -4900,14 +4924,22 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
 
         const POLOZKY = [
             // nazvy a podnadpisy podla navrhu dizajnu z 2026-09-16
+            // vyvoj: true = funkcia este nefunguje; tlacidlo sa ukaze len ked je v nastaveniach
+            // zapnute "Zobraziť aj tlačidlá vo vývoji" (2.7.13). Ked funkcia zacne fungovat,
+            // staci jej vyvoj: true zmazat.
             { ikona: '📄', nazov: 'Výkresy', popis: 'archív', akcia: 'vykresy' },
             { ikona: '⚙', nazov: 'CHIPS', popis: 'nástroje', akcia: 'chips' },
-            { ikona: '👤', nazov: 'Majster', popis: 'prihlasovanie' },
-            { ikona: '📦', nazov: 'Materiál', popis: 'objednať' },
-            { ikona: '🔧', nazov: 'TOOLSHOP', popis: 'výdaj' },
-            { foto: FOTO_ELA, nazov: 'Ela', popis: 'dokumentácia' },
-            { obrazok: LOGO_FLEXUS, nazov: 'Flexus', lenObrazok: true },
+            { ikona: '👤', nazov: 'Majster', popis: 'prihlasovanie', vyvoj: true },
+            { ikona: '📦', nazov: 'Materiál', popis: 'objednať', vyvoj: true },
+            { ikona: '🔧', nazov: 'TOOLSHOP', popis: 'výdaj', vyvoj: true },
+            { foto: FOTO_ELA, nazov: 'Ela', popis: 'dokumentácia', vyvoj: true },
+            { obrazok: LOGO_FLEXUS, nazov: 'Flexus', lenObrazok: true, vyvoj: true },
         ];
+
+        // tlacidla vo vyvoji su predvolene skryte
+        function zobrazVyvoj() {
+            return !!(settings.menu && settings.menu.vyvoj);
+        }
 
         function injectStyles() {
             if (document.getElementById(STYLE_ID)) return;
@@ -5323,7 +5355,9 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
             nad.textContent = 'PDA';
             panel.appendChild(nad);
 
-            POLOZKY.forEach((p) => panel.appendChild(tlacidlo(p)));
+            POLOZKY
+                .filter((p) => !p.vyvoj || zobrazVyvoj())
+                .forEach((p) => panel.appendChild(tlacidlo(p)));
             document.body.appendChild(panel);
             return panel;
         }
@@ -7684,7 +7718,7 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
         {
             id: 'hfMenu',
             name: 'Menu HF Slovakia (vpravo)',
-            desc: 'Zvislý panel pri pravom okraji s pripravovanými funkciami HF Slovakia (CHIPS, privolanie majstra, odvoz materiálu, TOOLSHOP, Flexus). Výkresy hľadajú v PDM, CHIPS po zapnutí v nastaveniach pošle požiadavku na vyprázdnenie špôn, ostatné tlačidlá zatiaľ ukážu okno „vo vývoji“.',
+            desc: 'Zvislý panel pri pravom okraji s pripravovanými funkciami HF Slovakia (CHIPS, privolanie majstra, odvoz materiálu, TOOLSHOP, Flexus). Výkresy hľadajú v PDM, CHIPS po zapnutí v nastaveniach pošle požiadavku na vyprázdnenie špôn, ostatné tlačidlá sú vo vývoji a sú skryté — zobraziť sa dajú v nastaveniach (Menu HF Slovakia).',
             def: true,
             run: modHfMenu,
         },
@@ -7724,7 +7758,7 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
     const SETTINGS_FILE_KEYS = {
         modules: KEY_MODULES, users: KEY_USERS, pdm: KEY_PDM, excel: KEY_EXCEL,
         groups: KEY_GROUPS, buttons: KEY_BUTTONS, admin: KEY_ADMIN, vzhlad: KEY_VZHLAD,
-        chips: KEY_CHIPS,
+        chips: KEY_CHIPS, menu: KEY_MENU,
     };
 
     const SettingsFile = (function () {
@@ -7997,6 +8031,7 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
         const draftAdmin = Object.assign({ password: '123456', pickMode: false }, settings.admin || {});
         const draftVzhlad = { pozadie: viditelnostPozadia(), obrazky: vyraznostObrazkov() };
         const draftChips = Object.assign({ zapnute: false, stroj: '', skuska: false }, settings.chips || {});
+        const draftMenu = Object.assign({ vyvoj: false }, settings.menu || {});
 
         const overlay = document.createElement('div');
         overlay.id = OVERLAY_ID;
@@ -8424,6 +8459,27 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
             'Excel je nepovinný — ak chýba, výkres sa hľadá priamo podľa čísla materiálu.';
         body.appendChild(colNote);
 
+        // --- pravy panel HF Slovakia: tlacidla vo vyvoji ---
+        const hMenu = document.createElement('h3');
+        hMenu.textContent = 'Menu HF Slovakia (vpravo)';
+        body.appendChild(hMenu);
+
+        const menuRow = document.createElement('div');
+        menuRow.className = 'pda-mod';
+        const menuLbl = document.createElement('label');
+        menuLbl.style.cssText = 'display:flex;gap:11px;align-items:flex-start;cursor:pointer;';
+        const menuCb = document.createElement('input');
+        menuCb.type = 'checkbox';
+        menuCb.checked = !!draftMenu.vyvoj;
+        menuCb.addEventListener('change', () => { draftMenu.vyvoj = menuCb.checked; });
+        const menuTxt = document.createElement('div');
+        menuTxt.innerHTML = '<div class="nm">Zobraziť aj tlačidlá vo vývoji</div>' +
+            '<div class="ds">Majster, Materiál, TOOLSHOP, Ela a Flexus ešte nefungujú, preto sú predvolene skryté. ' +
+            'Výkresy a CHIPS sú v menu vždy.</div>';
+        menuLbl.appendChild(menuCb); menuLbl.appendChild(menuTxt);
+        menuRow.appendChild(menuLbl);
+        body.appendChild(menuRow);
+
         // --- CHIPS (vyprazdnenie spon pri stroji) ---
         const hChips = document.createElement('h3');
         hChips.textContent = 'CHIPS — vyprázdnenie špôn';
@@ -8660,6 +8716,7 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
             saveJson(KEY_USERS, draftUsers.filter((u) => u.username));
             saveJson(KEY_PDM, draftPdm);
             saveJson(KEY_EXCEL, draftExcel);
+            saveJson(KEY_MENU, { vyvoj: !!draftMenu.vyvoj });
             saveJson(KEY_CHIPS, {
                 zapnute: !!draftChips.zapnute,
                 stroj: String(draftChips.stroj || '').trim(),
