@@ -62,15 +62,34 @@ v sekcii *Heslo do nastavení*).
 | Priestorové koláčové grafy | zapnuté | časy SAP (Setup / Machine / Labor) naklonené ako pohľad zboku |
 | Krajší graf vyťaženia | zapnuté | čas dole len ako HH:MM, tenšie pásy, nižšie plátno |
 | Krajšia tabuľka stavov | zapnuté | krátky dátum a čas, stav ako farebná pilulka, striedavo podfarbené riadky |
-| Menu HF Slovakia (vpravo) | zapnuté | zvislý panel s pripravovanými funkciami (CHIPS, majster, materiál, TOOLSHOP, Flexus); je v detaile pracoviska aj na úvodnej obrazovke, dá sa schovať pásikom |
+| Menu HF Slovakia (vpravo) | zapnuté | zvislý panel s funkciami HF Slovakia (Výkresy, CHIPS, majster, materiál, TOOLSHOP, Flexus); je v detaile pracoviska aj na úvodnej obrazovke, dá sa schovať pásikom. **CHIPS** funguje až po zapnutí v nastaveniach (sekcia *CHIPS*, predvolene vypnuté) — pozri nižšie |
 | Blokovanie tlačidla Späť | zapnuté | zabráni nechcenému vypadnutiu z aplikácie |
 | Zobrazenie pracovného zoznamu na zákazke | zapnuté | na tablete zobrazuje pracovný zoznam na detaile zákazky; po vypnutí sa na tablete schová, na PC sa zobrazuje vždy |
 | Panel prepínania používateľov | vypnuté | má zmysel len na zdieľanom termináli |
 | Čiarový skener a RFID karty | vypnuté | vyžaduje hardvér |
 | Skener čiarových kódov kamerou (tablet) | vypnuté | na tablete bez čítačky: tlačidlo SCANNER na obrazovke Pracoviská, kód zákazky načítaný kamerou ide do vyhľadávania |
-| Tlačidlo výkresu | vypnuté | vyžaduje firemnú sieť a Excel so zoznamom výkresov |
+| Tlačidlo výkresu | zapnuté | vyžaduje firemnú sieť (služba výkresov); Excel so zoznamom výkresov je nepovinný |
 | Ľavý panel na celú výšku | vypnuté | ⚠️ rozpracované, zatiaľ rozhadzuje rozloženie |
 | Ladiaci výpis do konzoly | vypnuté | len na hľadanie chýb |
+
+### CHIPS — vyprázdnenie špôn (od 2.7.12)
+
+Tlačidlo **CHIPS** v pravom menu pošle službe výkresov požiadavku na vyprázdnenie
+špôn pri stroji: `POST <adresa služby>/prevoz/<názov stroja>` (bez tela, na tú istú
+adresu ako výkresy). Predvolene je **vypnuté** — kým sa nezapne, tlačidlo ukáže okno
+„vo vývoji“.
+
+Zapína sa v nastaveniach, sekcia **CHIPS — vyprázdnenie špôn**:
+
+- **Zapnúť volanie CHIPS** a **Názov stroja** — presne ako v SharePointe
+  (rozlišujú sa veľké a malé písmená); každý terminál má svoj stroj.
+- **Skúšobný režim** — pridá `?skuska=1`, služba vráti, čo by poslala, ale nič
+  nevytvorí. Po odskúšaní vypnúť.
+
+Pred odoslaním sa operátor raz opýta (aby sa nič neposlalo omylom tuknutím).
+Odpoveď služby je JSON `{ ok, error }`; pri chybe (429 = ten istý stroj pred menej
+ako 10 minútami, 400 zlý názov stroja, 401 zlý kľúč, 503 funkcia vypnutá) sa
+zobrazí text z poľa `error`.
 
 ### Vzhľad
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDA Suite Production (HF Slovakia)
 // @namespace    http://tampermonkey.net/pda-suite-production
-// @version      2.7.11
+// @version      2.7.12
 // @description  PDA Suite - produkcny build. Vsetkych 18 modulov v jednom subore, zapinaju sa v nastaveniach (ozubene koliesko vpravo dole).
 // @author       Gabris, Tvarozek
 // @updateURL    https://github.com/Dan1elG94/PDA-Suite/raw/refs/heads/main/production/pda-suite.user.js
@@ -60,6 +60,7 @@
     const KEY_BUTTONS = 'pda_buttons_v1';
     const KEY_ADMIN = 'pda_admin_v1';
     const KEY_VZHLAD = 'pda_vzhlad_v1';
+    const KEY_CHIPS = 'pda_chips_v1';
 
     function loadJson(key, fallback) {
         try {
@@ -100,6 +101,9 @@
         // vzhlad: viditelnost obrazka v pozadi v % (100 = plny obrazok, menej = svetlejsi a menej rusivy)
         // a vyraznost obrazkov na stavovych tlacidlach v % (100 = doterajsi stav, nad 100 = vyssi jas)
         vzhlad: loadJson(KEY_VZHLAD, { pozadie: 70, obrazky: 100 }),
+        // CHIPS v pravom menu: zapnute + nazov stroja (pre kazdy terminal iny) -> POST <pdm.base>/prevoz/<stroj>
+        // skuska = posiela ?skuska=1 (sluzba odpovie, ale nic nevytvori)
+        chips: loadJson(KEY_CHIPS, { zapnute: false, stroj: '', skuska: false }),
     };
 
     // viditelnost pozadia 0-100 % (predvolene 70); zle ulozena hodnota = predvolena
@@ -4897,7 +4901,7 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
         const POLOZKY = [
             // nazvy a podnadpisy podla navrhu dizajnu z 2026-09-16
             { ikona: '📄', nazov: 'Výkresy', popis: 'archív', akcia: 'vykresy' },
-            { ikona: '⚙', nazov: 'CHIPS', popis: 'nástroje' },
+            { ikona: '⚙', nazov: 'CHIPS', popis: 'nástroje', akcia: 'chips' },
             { ikona: '👤', nazov: 'Majster', popis: 'prihlasovanie' },
             { ikona: '📦', nazov: 'Materiál', popis: 'objednať' },
             { ikona: '🔧', nazov: 'TOOLSHOP', popis: 'výdaj' },
@@ -4981,6 +4985,16 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
   box-shadow:0 2px 8px rgba(16,36,63,.22); }
 #${OVERLAY_ID} button.hladaj:hover { background:#1c478a; }
 #${OVERLAY_ID} .napoveda { font-size:12.5px; color:#6b7c95; margin-top:10px; }
+#${OVERLAY_ID} .tlacidla { display:flex; gap:10px; justify-content:center; margin-top:18px; }
+#${OVERLAY_ID} button.zrus { flex:0 0 auto; padding:10px 20px; font-size:15px; font-weight:700;
+  border:2px solid #c9d7ea; border-radius:10px; background:#fff; color:#13315c; cursor:pointer; }
+#${OVERLAY_ID} button:disabled { opacity:.55; cursor:default; }
+#${OVERLAY_ID} .stav { margin-top:14px; font-size:14px; font-weight:700; }
+#${OVERLAY_ID} .stav.ok { color:#1e7d32; }
+#${OVERLAY_ID} .stav.chyba { color:#b00020; }
+#${OVERLAY_ID} pre.detail { margin:12px 0 0; padding:10px 12px; max-height:220px; overflow:auto; text-align:left;
+  font:12px/1.4 Consolas,monospace; background:#f3f6fb; border:1px solid #dfe4ec; border-radius:8px;
+  white-space:pre-wrap; word-break:break-word; color:#17202e; }
 `;
             document.head.appendChild(st);
         }
@@ -5093,9 +5107,156 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
             setTimeout(() => pole.focus(), 30);
         }
 
+        /*
+         * CHIPS - poziadavka na vyprazdnenie spon pri stroji (2.7.12).
+         * Funguje len ked je v nastaveniach (sekcia CHIPS) zapnuta a vyplneny
+         * nazov stroja - inak ostava povodne okno "vo vyvoji". Posiela
+         * POST <adresa sluzby vykresov>/prevoz/<nazov stroja> (bez tela), teda
+         * na tu istu sluzbu ako vykresy (http alebo https podla nastavenia).
+         * Sluzba prijima /prevoz LEN cez POST (GET = 405). Odpoved je vzdy JSON
+         * { ok, error }: 200 odoslane, 429 ten isty stroj pred < 10 min,
+         * 400 zly nazov stroja, 401 zly kluc, 503 funkcia vypnuta. Pri chybe je
+         * v `error` hotovy text pre pouzivatela.
+         * Skusobny rezim (nastavenia) prida ?skuska=1 - sluzba vrati, co by
+         * poslala, ale nic nevytvori.
+         * Pred odoslanim sa operator raz opyta, aby sa poziadavka neposlala
+         * omylom tuknutim na tablete.
+         */
+        function chipsUrl(stroj, skuska) {
+            return String(settings.pdm.base || '').trim().replace(/\/+$/, '') +
+                '/prevoz/' + encodeURIComponent(stroj) + (skuska ? '?skuska=1' : '');
+        }
+
+        function posliChips(stroj, skuska) {
+            return new Promise((resolve) => {
+                GM_xmlhttpRequest({
+                    method: 'POST',             // POVINNE POST - GET vracia 405
+                    url: chipsUrl(stroj, skuska),
+                    headers: settings.pdm.key ? { 'X-API-Key': settings.pdm.key } : {},
+                    timeout: 15000,
+                    onload: (r) => {
+                        let j = null;
+                        try { j = JSON.parse(r.responseText); } catch (e) { /* odpoved nie je JSON */ }
+                        resolve({ status: r.status, j, text: r.responseText || '' });
+                    },
+                    onerror: () => resolve({ status: 0, j: null, text: '' }),
+                    ontimeout: () => resolve({ status: -1, j: null, text: '' }),
+                });
+            });
+        }
+
+        function oknoChips() {
+            const cfg = settings.chips || {};
+            const stroj = String(cfg.stroj || '').trim();
+            if (!cfg.zapnute || !stroj) { okno('CHIPS'); return; }
+
+            const stary = document.getElementById(OVERLAY_ID);
+            if (stary) stary.remove();
+
+            const overlay = document.createElement('div');
+            overlay.id = OVERLAY_ID;
+            const karta = document.createElement('div');
+            karta.className = 'karta';
+
+            const hl = document.createElement('div');
+            hl.className = 'hl';
+            const skuska = !!cfg.skuska;
+            const n = document.createElement('span'); n.className = 'n';
+            n.textContent = skuska ? 'CHIPS — skúška' : 'CHIPS';
+            const x = document.createElement('button'); x.className = 'x'; x.type = 'button';
+            x.textContent = '×'; x.setAttribute('aria-label', 'Zavrieť');
+            hl.appendChild(n); hl.appendChild(x);
+
+            const telo = document.createElement('div');
+            telo.className = 'telo';
+            const ik = document.createElement('span'); ik.className = 'velke'; ik.textContent = '⚙';
+            const otazka = document.createElement('div');
+            otazka.textContent = 'Poslať požiadavku na vyprázdnenie špôn pri stroji';
+            const co = document.createElement('div'); co.className = 'co'; co.textContent = stroj;
+
+            const tlacidla = document.createElement('div');
+            tlacidla.className = 'tlacidla';
+            const odoslat = document.createElement('button');
+            odoslat.type = 'button'; odoslat.className = 'hladaj'; odoslat.textContent = 'Odoslať';
+            const zrusit = document.createElement('button');
+            zrusit.type = 'button'; zrusit.className = 'zrus'; zrusit.textContent = 'Zrušiť';
+            tlacidla.appendChild(odoslat); tlacidla.appendChild(zrusit);
+
+            const stav = document.createElement('div');
+            stav.className = 'stav';
+            // v skusobnom rezime sa ukaze, co by sluzba poslala
+            const detail = document.createElement('pre');
+            detail.className = 'detail';
+            detail.style.display = 'none';
+
+            telo.appendChild(ik); telo.appendChild(otazka); telo.appendChild(co);
+            if (skuska) {
+                const pozn = document.createElement('div');
+                pozn.className = 'napoveda';
+                pozn.textContent = 'Skúšobný režim — služba odpovie, ale požiadavka pre karistov sa nevytvorí.';
+                telo.appendChild(pozn);
+            }
+            telo.appendChild(tlacidla); telo.appendChild(stav); telo.appendChild(detail);
+            karta.appendChild(hl); karta.appendChild(telo);
+            overlay.appendChild(karta);
+
+            let casovac = null;
+            const zavri = () => {
+                if (casovac) clearTimeout(casovac);
+                overlay.remove();
+                document.removeEventListener('keydown', naEsc);
+            };
+            const naEsc = (e) => { if (e.key === 'Escape') zavri(); };
+
+            odoslat.addEventListener('click', async () => {
+                odoslat.disabled = true;
+                stav.className = 'stav';
+                stav.textContent = 'Odosielam…';
+                const url = chipsUrl(stroj, skuska);
+                const r = await posliChips(stroj, skuska);
+                console.log(LOG, 'CHIPS POST', url, '->', r.status, r.text.slice(0, 500));
+
+                if (r.status === 200 && r.j && r.j.ok) {
+                    stav.className = 'stav ok';
+                    stav.textContent = skuska
+                        ? '✓ Skúška OK — služba by požiadavku prijala, nič sa nevytvorilo.'
+                        : '✓ Požiadavka na vyprázdnenie špôn odoslaná.';
+                    zrusit.textContent = 'Zavrieť';
+                    if (skuska) {
+                        detail.textContent = JSON.stringify(r.j, null, 2).slice(0, 1500);
+                        detail.style.display = '';
+                    } else {
+                        casovac = setTimeout(zavri, 4000);
+                    }
+                    return;
+                }
+
+                stav.className = 'stav chyba';
+                stav.textContent =
+                    r.status === 0 ? 'Spojenie so službou zlyhalo.' :
+                    r.status === -1 ? 'Služba neodpovedala včas.' :
+                    (r.j && r.j.error) || ('Služba vrátila chybu HTTP ' + r.status + '.');
+
+                // 429 = ten isty stroj bol odoslany pred < 10 min - znova to teraz nema zmysel
+                if (r.status === 429) {
+                    zrusit.textContent = 'Zavrieť';
+                    return;
+                }
+                odoslat.disabled = false;
+                odoslat.textContent = 'Skúsiť znova';
+            });
+
+            x.addEventListener('click', zavri);
+            zrusit.addEventListener('click', zavri);
+            overlay.addEventListener('click', (e) => { if (e.target === overlay) zavri(); });
+            document.addEventListener('keydown', naEsc);
+            document.body.appendChild(overlay);
+        }
+
         // sem budu pribudat skutocne funkcie - kazda si najde svoju vetvu podla `akcia`
         function spusti(polozka) {
             if (polozka.akcia === 'vykresy') { oknoVykresy(); return; }
+            if (polozka.akcia === 'chips') { oknoChips(); return; }
             okno(polozka.nazov);
         }
 
@@ -7460,7 +7621,7 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
             id: 'drawing',
             name: 'Tlačidlo výkresu',
             desc: 'Načíta Excel s výkresmi a k otvorenej zákazke ukáže číslo výkresu a revíziu.',
-            def: false,
+            def: true,
             needs: 'Firemná sieť',
             run: modDrawingButton,
         },
@@ -7523,7 +7684,7 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
         {
             id: 'hfMenu',
             name: 'Menu HF Slovakia (vpravo)',
-            desc: 'Zvislý panel pri pravom okraji s pripravovanými funkciami HF Slovakia (CHIPS, privolanie majstra, odvoz materiálu, TOOLSHOP, Flexus). Tlačidlá zatiaľ ukážu okno „vo vývoji“.',
+            desc: 'Zvislý panel pri pravom okraji s pripravovanými funkciami HF Slovakia (CHIPS, privolanie majstra, odvoz materiálu, TOOLSHOP, Flexus). Výkresy hľadajú v PDM, CHIPS po zapnutí v nastaveniach pošle požiadavku na vyprázdnenie špôn, ostatné tlačidlá zatiaľ ukážu okno „vo vývoji“.',
             def: true,
             run: modHfMenu,
         },
@@ -7563,6 +7724,7 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
     const SETTINGS_FILE_KEYS = {
         modules: KEY_MODULES, users: KEY_USERS, pdm: KEY_PDM, excel: KEY_EXCEL,
         groups: KEY_GROUPS, buttons: KEY_BUTTONS, admin: KEY_ADMIN, vzhlad: KEY_VZHLAD,
+        chips: KEY_CHIPS,
     };
 
     const SettingsFile = (function () {
@@ -7834,6 +7996,7 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
         const draftButtons = buttonRules().map((r) => Object.assign({}, r));
         const draftAdmin = Object.assign({ password: '123456', pickMode: false }, settings.admin || {});
         const draftVzhlad = { pozadie: viditelnostPozadia(), obrazky: vyraznostObrazkov() };
+        const draftChips = Object.assign({ zapnute: false, stroj: '', skuska: false }, settings.chips || {});
 
         const overlay = document.createElement('div');
         overlay.id = OVERLAY_ID;
@@ -8261,6 +8424,82 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
             'Excel je nepovinný — ak chýba, výkres sa hľadá priamo podľa čísla materiálu.';
         body.appendChild(colNote);
 
+        // --- CHIPS (vyprazdnenie spon pri stroji) ---
+        const hChips = document.createElement('h3');
+        hChips.textContent = 'CHIPS — vyprázdnenie špôn';
+        body.appendChild(hChips);
+
+        const chipsRow = document.createElement('div');
+        chipsRow.className = 'pda-mod';
+        const chipsLbl = document.createElement('label');
+        chipsLbl.style.cssText = 'display:flex;gap:11px;align-items:flex-start;cursor:pointer;';
+        const chipsCb = document.createElement('input');
+        chipsCb.type = 'checkbox';
+        chipsCb.checked = !!draftChips.zapnute;
+        const chipsTxt = document.createElement('div');
+        chipsTxt.innerHTML = '<div class="nm">Zapnúť volanie CHIPS</div>' +
+            '<div class="ds">Tlačidlo CHIPS v pravom menu pošle požiadavku na vyprázdnenie špôn pri tomto stroji. ' +
+            'Keď je vypnuté, tlačidlo ukáže len okno „vo vývoji“.</div>';
+        chipsLbl.appendChild(chipsCb); chipsLbl.appendChild(chipsTxt);
+        chipsRow.appendChild(chipsLbl);
+        body.appendChild(chipsRow);
+
+        const chipsTable = document.createElement('table');
+        chipsTable.innerHTML = '<thead><tr><th>Názov stroja — presne ako v SharePointe (rozlišujú sa veľké a malé písmená)</th></tr></thead>';
+        const chipsBody = document.createElement('tbody');
+        const chipsTr = document.createElement('tr');
+        const chipsTd = document.createElement('td');
+        const inpStroj = document.createElement('input');
+        inpStroj.type = 'text';
+        inpStroj.value = draftChips.stroj || '';
+        inpStroj.placeholder = 'napr. WFT13-4';
+        chipsTd.appendChild(inpStroj);
+        chipsTr.appendChild(chipsTd);
+        chipsBody.appendChild(chipsTr);
+        chipsTable.appendChild(chipsBody);
+        body.appendChild(chipsTable);
+
+        // skusobny rezim: ?skuska=1 - sluzba odpovie, ale nic nevytvori
+        const skuskaRow = document.createElement('div');
+        skuskaRow.className = 'pda-mod';
+        const skuskaLbl = document.createElement('label');
+        skuskaLbl.style.cssText = 'display:flex;gap:11px;align-items:flex-start;cursor:pointer;';
+        const skuskaCb = document.createElement('input');
+        skuskaCb.type = 'checkbox';
+        skuskaCb.checked = !!draftChips.skuska;
+        const skuskaTxt = document.createElement('div');
+        skuskaTxt.innerHTML = '<div class="nm">Skúšobný režim (nič sa nevytvorí)</div>' +
+            '<div class="ds">Pošle sa s <code>?skuska=1</code> — služba vráti, čo by poslala, ale požiadavka pre karistov nevznikne. ' +
+            'Po odskúšaní vypni, inak CHIPS nebude naozaj fungovať.</div>';
+        skuskaLbl.appendChild(skuskaCb); skuskaLbl.appendChild(skuskaTxt);
+        skuskaRow.appendChild(skuskaLbl);
+        body.appendChild(skuskaRow);
+
+        const chipsNote = document.createElement('p');
+        chipsNote.className = 'pda-note';
+        body.appendChild(chipsNote);
+
+        // nahlad adresy - aby bolo hned vidiet, co presne sa zavola
+        function chipsNahlad() {
+            const base = String(draftPdm.base || '').trim().replace(/\/+$/, '');
+            const stroj = String(draftChips.stroj || '').trim();
+            inpStroj.disabled = !draftChips.zapnute;
+            inpStroj.style.opacity = draftChips.zapnute ? '' : '.5';
+            skuskaCb.disabled = !draftChips.zapnute;
+            skuskaRow.style.opacity = draftChips.zapnute ? '' : '.5';
+            chipsNote.textContent = !draftChips.zapnute
+                ? 'Vypnuté — názov stroja sa zadáva po zapnutí.'
+                : (stroj
+                    ? 'Zavolá sa: POST ' + base + '/prevoz/' + encodeURIComponent(stroj) +
+                      (draftChips.skuska ? '?skuska=1   (SKÚŠKA — nič sa nevytvorí)' : '')
+                    : 'Zadaj názov stroja, inak tlačidlo CHIPS ostane „vo vývoji“.');
+        }
+        skuskaCb.addEventListener('change', () => { draftChips.skuska = skuskaCb.checked; chipsNahlad(); });
+        chipsCb.addEventListener('change', () => { draftChips.zapnute = chipsCb.checked; chipsNahlad(); });
+        inpStroj.addEventListener('input', () => { draftChips.stroj = inpStroj.value.trim(); chipsNahlad(); });
+        inpBase.addEventListener('input', chipsNahlad);
+        chipsNahlad();
+
 
         // --- subor s nastaveniami ---
         const hFile = document.createElement('h3');
@@ -8421,6 +8660,11 @@ ${B} .sapUiLocalBusyIndicator:not(.pda-3j-busy):not(.sapMDialog *):not(.sapMPopo
             saveJson(KEY_USERS, draftUsers.filter((u) => u.username));
             saveJson(KEY_PDM, draftPdm);
             saveJson(KEY_EXCEL, draftExcel);
+            saveJson(KEY_CHIPS, {
+                zapnute: !!draftChips.zapnute,
+                stroj: String(draftChips.stroj || '').trim(),
+                skuska: !!draftChips.skuska,
+            });
             saveJson(KEY_GROUPS, draftGroups.value);
             saveJson(KEY_BUTTONS, draftButtons.map(normalizeRule).filter((r) => r.text || r.id));
             saveJson(KEY_ADMIN, { password: String(draftAdmin.password || ''), pickMode: !!draftAdmin.pickMode });
