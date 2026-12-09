@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDA Suite Production (HF Slovakia)
 // @namespace    http://tampermonkey.net/pda-suite-production
-// @version      2.7.10
+// @version      2.7.11
 // @description  PDA Suite - produkcny build. Vsetkych 18 modulov v jednom subore, zapinaju sa v nastaveniach (ozubene koliesko vpravo dole).
 // @author       Gabris, Tvarozek
 // @updateURL    https://github.com/Dan1elG94/PDA-Suite/raw/refs/heads/main/production/pda-suite.user.js
@@ -2224,7 +2224,7 @@
             updateDisplay({ drawingNo: '…', version: '', searchTerm: material, source: 'hladam' });
 
             try {
-                const d = await pdmSearch(material, { path: salesOrderOf(current) });
+                const d = await pdmSearchSmart(material, { path: salesOrderOf(current) });
                 if (token !== lookupToken) return; // medzitym sa otvorila ina operacia
 
                 const best = bestResult(d.vysledky || []);
@@ -2331,6 +2331,23 @@
         }
 
         /*
+         * Sluzba berie `path` ako FILTER (material AND priecinok zakazky), nie ako
+         * oznacenie - vykres, ktory nelezi v priecinku zakaznickej zakazky, by sa
+         * nenasiel vobec. Preto: najprv ako doteraz (s path), a ked to nic nenajde,
+         * este raz len podla cisla (bez path). Vykres z priecinka zakazky ma teda
+         * stale prednost. (2.7.11)
+         */
+        async function pdmSearchSmart(cislo, { path = '', live = false } = {}) {
+            if (path) {
+                const d = await pdmSearch(cislo, { path, live });
+                if (d && d.pocet) return d;
+            }
+            const all = await pdmSearch(cislo, { live });
+            if (path && all) all.mimo_zakazky = true;
+            return all;
+        }
+
+        /*
          * Zhoda revizie z Excelu s reviziou v nazve suboru - rovnake pravidlo ako
          * v sluzbe (Python verzia): pismeno musi sediet, index len ak ho poznaju
          * obaja. 'BC' ~ 'C' ano, 'BC' ~ 'B' nie, '0A' ~ 'A' ano.
@@ -2380,7 +2397,7 @@
                     ? '<p>Hľadám naživo v PDM… (môže to trvať pár sekúnd)</p>'
                     : '<p>Hľadám…</p>';
 
-                pdmSearch(cislo, { path, live }).then((d) => {
+                pdmSearchSmart(cislo, { path, live }).then((d) => {
                     if (!d.pocet) {
                         telo.innerHTML =
                             '<p>Pre <b>' + cislo + '</b> sa nenašiel žiadny PDF ani TIFF výkres.</p>' +
@@ -2417,6 +2434,7 @@
                         '<p data-pda-info style="color:#777;font-size:12px;margin-top:10px">' + d.pocet + ' výkresov · ' +
                         (d.zdroj === 'mapa' ? 'z dennej mapy' : 'naživo z PDM') +
                         (d.mapa_z ? ' (' + d.mapa_z + ')' : '') +
+                        (d.mimo_zakazky ? ' · v priečinku zákazky nič nie je, výsledky z celého PDM' : '') +
                         ' · zelený riadok = revízia sedí so SAP · kliknutím sa výkres otvorí</p>';
 
                     telo.querySelectorAll('tr[data-id]').forEach((tr) => {
