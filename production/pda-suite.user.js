@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDA Suite Production (HF Slovakia)
 // @namespace    http://tampermonkey.net/pda-suite-production
-// @version      2.7.14
+// @version      2.8.1
 // @description  PDA Suite - produkcny build. Vsetkych 18 modulov v jednom subore, zapinaju sa v nastaveniach (ozubene koliesko vpravo dole).
 // @author       Gabris, Tvarozek
 // @updateURL    https://github.com/Dan1elG94/PDA-Suite/raw/refs/heads/main/production/pda-suite.user.js
@@ -2392,7 +2392,14 @@
 
         // Hlada sa LEN podla cisla vykresu (bez revizie); revizia z Excelu sa
         // v zozname iba zvyrazni, rozhodnutie ostava na cloveku.
-        function pdmOpenDialog(cislo, { path = '', rev = '', titul = '' } = {}) {
+        function pdmOpenDialog(cislo, { path = '', rev = '', titul = '', wps = false } = {}) {
+            // wps: true = hlada sa WPS (tlacidlo WPS v menu, 2.8.1) - hladanie je rovnake,
+            // menia sa len texty v okne
+            const T = wps
+                ? { nadpis: 'WPS', nenaslo: 'sa nenašlo žiadne WPS (PDF ani TIFF).', cerstve: 'čerstvo pridané WPS',
+                    pocet: ' WPS · ', klik: ' · kliknutím sa WPS otvorí', otvaram: 'Otváram WPS…' }
+                : { nadpis: 'Výkresy', nenaslo: 'sa nenašiel žiadny PDF ani TIFF výkres.', cerstve: 'čerstvo pridaný výkres',
+                    pocet: ' výkresov · ', klik: ' · zelený riadok = revízia sedí so SAP · kliknutím sa výkres otvorí', otvaram: 'Otváram výkres…' };
             const overlay = document.createElement('div');
             overlay.id = '__pda_pdm_overlay__';
             overlay.style.cssText =
@@ -2404,7 +2411,7 @@
                 '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:#5b9bd5;color:#fff">' +
                 // v hlavicke je to, co vidi operator v okienku VYKRES (cislo vykresu
                 // + revizia); hlada sa stale podla `cislo` (moze to byt aj material)
-                '<b>Výkresy — ' + (titul || cislo) + '</b>' +
+                '<b>' + T.nadpis + ' — ' + (titul || cislo) + '</b>' +
                 '<button data-pda-zavrit type="button" style="background:none;border:0;color:#fff;font-size:22px;line-height:1;cursor:pointer">×</button>' +
                 '</div><div data-pda-telo style="padding:14px 16px;overflow:auto">Hľadám…</div></div>';
 
@@ -2429,9 +2436,9 @@
                 pdmSearchSmart(cislo, { path, live }).then((d) => {
                     if (!d.pocet) {
                         telo.innerHTML =
-                            '<p>Pre <b>' + cislo + '</b> sa nenašiel žiadny PDF ani TIFF výkres.</p>' +
+                            '<p>Pre <b>' + cislo + '</b> ' + T.nenaslo + '</p>' +
                             (live ? '' :
-                                '<p style="color:#777;font-size:12px">Denná mapa sa obnovuje raz za deň — čerstvo pridaný výkres v nej ešte nemusí byť.</p>' +
+                                '<p style="color:#777;font-size:12px">Denná mapa sa obnovuje raz za deň — ' + T.cerstve + ' v nej ešte nemusí byť.</p>' +
                                 '<button data-pda-live type="button" style="background:#5b9bd5;color:#fff;border:0;border-radius:7px;padding:8px 15px;cursor:pointer;font:inherit;font-size:.88rem">Hľadať naživo v PDM</button>');
                         const liveBtn = telo.querySelector('[data-pda-live]');
                         if (liveBtn) liveBtn.addEventListener('click', () => run(true));
@@ -2460,17 +2467,17 @@
                                 '<td ' + TD + '>' + (v.verzia != null ? v.verzia : '') + '</td></tr>';
                         }).join('') +
                         '</tbody></table>' +
-                        '<p data-pda-info style="color:#777;font-size:12px;margin-top:10px">' + d.pocet + ' výkresov · ' +
+                        '<p data-pda-info style="color:#777;font-size:12px;margin-top:10px">' + d.pocet + T.pocet +
                         (d.zdroj === 'mapa' ? 'z dennej mapy' : 'naživo z PDM') +
                         (d.mapa_z ? ' (' + d.mapa_z + ')' : '') +
                         (d.mimo_zakazky ? ' · v priečinku zákazky nič nie je, výsledky z celého PDM' : '') +
-                        ' · zelený riadok = revízia sedí so SAP · kliknutím sa výkres otvorí</p>';
+                        T.klik + '</p>';
 
                     telo.querySelectorAll('tr[data-id]').forEach((tr) => {
                         tr.addEventListener('click', () => {
                             const info = telo.querySelector('[data-pda-info]');
                             // vydaj suboru trva 0,4-4 s, treba to dat najavo
-                            if (info) info.textContent = 'Otváram výkres… (ťahá sa z PDM, môže to chvíľu trvať)';
+                            if (info) info.textContent = T.otvaram + ' (ťahá sa z PDM, môže to chvíľu trvať)';
                             W.open(settings.pdm.base + '/file/' + tr.dataset.id, '_blank');
                         });
                     });
@@ -4929,6 +4936,7 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
             // zapnute "Zobraziť aj tlačidlá vo vývoji" (2.7.13). Ked funkcia zacne fungovat,
             // staci jej vyvoj: true zmazat.
             { ikona: '📄', nazov: 'Výkresy', popis: 'archív', akcia: 'vykresy' },
+            { ikona: '🔥', nazov: 'WPS', popis: 'zváracie postupy', akcia: 'wps' },
             { ikona: '⚙', nazov: 'CHIPS', popis: 'nástroje', akcia: 'chips' },
             { ikona: '👤', nazov: 'Majster', popis: 'prihlasovanie', vyvoj: true },
             { ikona: '📦', nazov: 'Materiál', popis: 'objednať', vyvoj: true },
@@ -5074,9 +5082,25 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
          * okno, ake sa otvori kliknutim na okienko VYKRES pri zakazke, takze
          * sa spravanie nikde nerozchadza.
          */
-        function oknoVykresy() {
+        // Texty okna hladania. WPS sa hlada v tej istej sluzbe ako vykresy (2.8.0),
+        // lisi sa len popis v okne.
+        const TEXTY_VYKRESY = {
+            nazov: 'Výkresy',
+            popis: 'Zadaj číslo výkresu alebo číslo materiálu:',
+            priklad: 'napr. 1-60.2-06.66-009 alebo 25217930',
+            napoveda: 'Zobrazí sa zoznam dostupných výkresov — kliknutím na riadok sa výkres otvorí.',
+        };
+        const TEXTY_WPS = {
+            nazov: 'WPS',
+            popis: 'Zadaj číslo WPS:',
+            priklad: 'napr. F11-43-01-B',
+            napoveda: 'Zobrazí sa zoznam dostupných WPS — kliknutím na riadok sa WPS otvorí.',
+            wps: true,
+        };
+
+        function oknoVykresy(texty = TEXTY_VYKRESY) {
             if (typeof shared.pdmOpenDialog !== 'function') {
-                okno('Výkresy');
+                okno(texty.nazov);
                 return;
             }
 
@@ -5091,7 +5115,7 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
 
             const hl = document.createElement('div');
             hl.className = 'hl';
-            const n = document.createElement('span'); n.className = 'n'; n.textContent = 'Výkresy';
+            const n = document.createElement('span'); n.className = 'n'; n.textContent = texty.nazov;
             const x = document.createElement('button'); x.className = 'x'; x.type = 'button';
             x.textContent = '×'; x.setAttribute('aria-label', 'Zavrieť');
             hl.appendChild(n); hl.appendChild(x);
@@ -5099,14 +5123,14 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
             const telo = document.createElement('div');
             telo.className = 'telo hladat';
             const popis = document.createElement('div');
-            popis.textContent = 'Zadaj číslo výkresu alebo číslo materiálu:';
+            popis.textContent = texty.popis;
 
             const riadok = document.createElement('div');
             riadok.className = 'riadok';
             const pole = document.createElement('input');
             pole.className = 'pole';
             pole.type = 'text';
-            pole.placeholder = 'napr. 1-60.2-06.66-009 alebo 25217930';
+            pole.placeholder = texty.priklad;
             const hladaj = document.createElement('button');
             hladaj.className = 'hladaj';
             hladaj.type = 'button';
@@ -5115,7 +5139,7 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
 
             const napoveda = document.createElement('div');
             napoveda.className = 'napoveda';
-            napoveda.textContent = 'Zobrazí sa zoznam dostupných výkresov — kliknutím na riadok sa výkres otvorí.';
+            napoveda.textContent = texty.napoveda;
 
             telo.appendChild(popis); telo.appendChild(riadok); telo.appendChild(napoveda);
             karta.appendChild(hl); karta.appendChild(telo);
@@ -5127,7 +5151,7 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
                 const cislo = pole.value.trim();
                 if (!cislo) { pole.focus(); return; }
                 zavri();
-                shared.pdmOpenDialog(cislo, { titul: cislo });
+                shared.pdmOpenDialog(cislo, { titul: cislo, wps: !!texty.wps });
             };
 
             x.addEventListener('click', zavri);
@@ -5288,7 +5312,8 @@ ${DIALOG_SEL} .pda-col-material { min-width:330px !important; }
 
         // sem budu pribudat skutocne funkcie - kazda si najde svoju vetvu podla `akcia`
         function spusti(polozka) {
-            if (polozka.akcia === 'vykresy') { oknoVykresy(); return; }
+            if (polozka.akcia === 'vykresy') { oknoVykresy(TEXTY_VYKRESY); return; }
+            if (polozka.akcia === 'wps') { oknoVykresy(TEXTY_WPS); return; }
             if (polozka.akcia === 'chips') { oknoChips(); return; }
             okno(polozka.nazov);
         }
